@@ -32,6 +32,8 @@ export const eventSettingsSchema = z
 export const brandingSchema = z
   .object({
     logo_url: nullableUrl,
+    logo_aspect: z.number().min(0.05).max(20).nullable(),
+    logo_margin: z.number().int().min(0).max(200),
     logo_size: z.number().int().min(40).max(600),
     logo_position_x: z.number().min(0.1).max(0.9),
     logo_position_y: z.number().min(0.1).max(0.9),

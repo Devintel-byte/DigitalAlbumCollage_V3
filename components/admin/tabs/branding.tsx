@@ -23,6 +23,18 @@ const STYLES: { id: AnimationStyle; label: string; hint: string }[] = [
   { id: "minimal", label: "Minimal", hint: "Fade only" },
 ];
 
+/** width / height of a chosen logo file (works for SVG too). */
+function measureAspect(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    const done = (v: number | null) => { URL.revokeObjectURL(url); resolve(v); };
+    img.onload = () => done(img.naturalWidth > 0 && img.naturalHeight > 0 ? Math.min(20, Math.max(0.05, img.naturalWidth / img.naturalHeight)) : null);
+    img.onerror = () => done(null);
+    img.src = url;
+  });
+}
+
 function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   const valid = /^#(?:[0-9a-fA-F]{3}){1,2}$/.test(value);
   return (
@@ -70,7 +82,13 @@ export function BrandingTab({ event, onSaved }: { event: ConsoleEvent; onSaved: 
       .catch(() => undefined);
     return () => { live = false; };
   }, [event.slug]);
-  const photos = useMemo(() => real ?? demoPhotos(22), [real]);
+  // "Full wall" tops the preview up with sample photos so spacing around the logo is easy to judge.
+  const [fill, setFill] = useState<"full" | "few">("full");
+  const photos = useMemo(() => {
+    if (fill === "few") return (real ?? demoPhotos(6)).slice(0, 6);
+    const own = real ?? [];
+    return own.length >= 60 ? own : [...own, ...demoPhotos(60 - own.length, 100)];
+  }, [real, fill]);
 
   const validColors = [draft.primary_color, draft.accent_color, draft.background_color, draft.border_color].every((c) => /^#(?:[0-9a-fA-F]{3}){1,2}$/.test(c));
 
@@ -80,6 +98,7 @@ export function BrandingTab({ event, onSaved }: { event: ConsoleEvent; onSaved: 
       // Every guest downloads the capture-page backdrop on venue signal, so shrink it first.
       const toSend = kind === "guest" ? await compressBackdrop(file) : file;
       const url = await uploadBrandAsset(event.id, kind === "logo" ? "logo" : "background", toSend);
+      if (kind === "logo") set("logo_aspect", await measureAspect(file));
       set(kind === "logo" ? "logo_url" : kind === "guest" ? "guest_background_url" : "background_image_url", url);
       toast.success("Uploaded. Save to publish it.");
     } catch (e) {
@@ -115,7 +134,8 @@ export function BrandingTab({ event, onSaved }: { event: ConsoleEvent; onSaved: 
         <Card>
           <CardHeader><CardTitle>Logo and words</CardTitle></CardHeader>
           <CardContent className="grid gap-4">
-            <ImageField label="Logo" hint="Shown in the centre of the wall. Square works best; PNG with a transparent background is ideal." value={draft.logo_url} uploading={uploading === "logo"} onPick={(f) => upload("logo", f)} onClear={() => set("logo_url", null)} />
+            <ImageField label="Logo" hint="Shown in the centre of the wall. Square works best; PNG with a transparent background is ideal." value={draft.logo_url} uploading={uploading === "logo"} onPick={(f) => upload("logo", f)} onClear={() => { set("logo_url", null); set("logo_aspect", null); }} />
+            <SliderRow label="Space around the logo" value={draft.logo_margin} min={0} max={160} step={2} unit="px" onChange={(v) => set("logo_margin", v)} />
             <SliderRow label="Logo size" value={draft.logo_size} min={60} max={260} step={4} unit="px" onChange={(v) => set("logo_size", v)} />
             <Field label="Welcome message" htmlFor="welcome" hint="Guests see this on the upload page."><Input id="welcome" value={draft.welcome_message} maxLength={180} onChange={(e) => set("welcome_message", e.target.value)} /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -199,9 +219,14 @@ export function BrandingTab({ event, onSaved }: { event: ConsoleEvent; onSaved: 
       <div className="order-1 lg:order-2">
         <div className="sticky top-20 grid gap-3">
           <div className="relative aspect-video overflow-hidden rounded-panel border border-line shadow-lift">
-            <MosaicStage photos={photos} branding={draft} eventName={event.name} contained instant />
+            <MosaicStage key={fill} photos={photos} branding={draft} eventName={event.name} contained instant />
           </div>
-          <p className="text-xs text-mute">{real ? "Preview using your event's photos." : "Preview using sample photos."} Changes appear here instantly and on the wall once you save.</p>
+          <div role="group" aria-label="Preview amount" className="inline-flex w-fit rounded-control border border-line bg-surface p-1">
+            {([["full", "Full wall"], ["few", "First few photos"]] as const).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={fill === id} onClick={() => setFill(id)} className={cn("rounded-md px-3 py-1.5 text-sm font-medium", fill === id ? "bg-ink text-paper" : "text-mute hover:text-ink")}>{label}</button>
+            ))}
+          </div>
+          <p className="text-xs text-mute">{real ? "Preview using your photos, topped up with samples." : "Preview using sample photos."} Changes appear here instantly and on the wall once you save.</p>
           <div className="flex items-center gap-3">
             <Button onClick={save} loading={busy} disabled={!dirty || !validColors}><Save />Save changes</Button>
             {dirty && <Button variant="ghost" onClick={() => setDraft(saved)}>Discard</Button>}

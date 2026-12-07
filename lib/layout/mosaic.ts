@@ -5,6 +5,7 @@ import type {
   MosaicLayout,
   PlacedRect,
 } from "./types";
+import { logoHole } from "./frame";
 
 /** Footprints supported by the engine, in (cols x rows). */
 export const FOOTPRINTS: Footprint[] = [
@@ -32,55 +33,87 @@ export function hash32(s: string): number {
 }
 
 interface Grid {
+  /** number of column / row tracks */
   cols: number;
   rows: number;
+  /** regular rows across the full height (the "ladder" step) */
+  ladder: number;
+  /** regular cell size */
   cw: number;
   ch: number;
-  pad: number;
   gap: number;
+  xs: number[];
+  ws: number[];
+  ys: number[];
+  hs: number[];
   occ: Int32Array;
 }
 
-function span(n: number, cell: number, gap: number) {
-  return n * cell + (n - 1) * gap;
+/**
+ * Split one axis into tracks so that a run of tracks is exactly the logo's cleared area. The cells before
+ * and after it are stretched to fill their side, so the space around the logo is exact rather than
+ * rounded up to whole cells.
+ */
+function tracks(a0: number, a1: number, h0: number, h1: number, target: number, gap: number) {
+  let lo = Math.max(a0, Math.min(h0, a1));
+  let hi = Math.max(lo, Math.min(h1, a1));
+  let before = lo - gap - a0;
+  let after = a1 - hi - gap;
+  // A sliver of space beside the logo is not worth a cell: the logo track absorbs it.
+  if (before < target / 3) { before = 0; lo = a0; }
+  if (after < target / 3) { after = 0; hi = a1; }
+  const pos: number[] = [];
+  const len: number[] = [];
+  const side = (start: number, length: number) => {
+    if (length < 0) return 0;
+    const n = Math.max(1, Math.round((length + gap) / (target + gap)));
+    const size = (length - (n - 1) * gap) / n;
+    for (let i = 0; i < n; i++) { pos.push(start + i * (size + gap)); len.push(size); }
+    return n;
+  };
+  if (before > 0) side(a0, before);
+  const hole = pos.length;
+  // A large cleared area is itself split into ordinary-sized tracks, so the rows and columns that
+  // cross it elsewhere on the wall stay normal.
+  const holeCount = side(lo, hi - lo);
+  if (after > 0) side(hi + gap, after);
+  return { pos, len, hole, holeCount };
 }
 
-function buildGrid(o: LayoutOptions, rows: number): Grid {
+function buildGrid(o: LayoutOptions, ladder: number): Grid {
   const innerW = o.width - 2 * o.padding;
   const innerH = o.height - 2 * o.padding - (o.insetBottom ?? 0);
-  const ch0 = (innerH - (rows - 1) * o.gap) / rows;
-  let cols = Math.round((innerW + o.gap) / (ch0 + o.gap));
-  cols = Math.max(2, cols);
-  const cw = (innerW - (cols - 1) * o.gap) / cols;
-  const ch = ch0;
-  const occ = new Int32Array(cols * rows).fill(FREE);
+  const ch = (innerH - (ladder - 1) * o.gap) / ladder;
+  const regularCols = Math.max(2, Math.round((innerW + o.gap) / (ch + o.gap)));
+  const cw = (innerW - (regularCols - 1) * o.gap) / regularCols;
 
-  // Block every cell touched by the logo + clearance
-  const lx = (o.logoX ?? 0.5) * o.width;
-  const ly = (o.logoY ?? 0.5) * o.height;
-  const clr = o.logoClearance ?? o.gap * 2;
-  const half = o.logoSize / 2 + clr;
-  const x0 = lx - half;
-  const x1 = lx + half;
-  const y0 = ly - half;
-  const y1 = ly + half;
-  for (let r = 0; r < rows; r++) {
-    const cy0 = o.padding + r * (ch + o.gap);
-    const cy1 = cy0 + ch;
-    // include the gap so no photo hugs the logo ring
-    if (cy1 + o.gap / 2 <= y0 || cy0 - o.gap / 2 >= y1) continue;
-    for (let c = 0; c < cols; c++) {
-      const cx0 = o.padding + c * (cw + o.gap);
-      const cx1 = cx0 + cw;
-      if (cx1 + o.gap / 2 <= x0 || cx0 - o.gap / 2 >= x1) continue;
-      occ[r * cols + c] = BLOCKED;
-    }
-  }
-  return { cols, rows, cw, ch, pad: o.padding, gap: o.gap, occ };
+  const hole = logoHole({
+    cx: (o.logoX ?? 0.5) * o.width,
+    cy: (o.logoY ?? 0.5) * o.height,
+    width: o.logoWidth ?? o.logoSize,
+    height: o.logoHeight ?? o.logoSize,
+    margin: o.logoMargin ?? o.logoClearance ?? o.gap * 2,
+    gap: o.gap,
+    viewport: o,
+  });
+  const x = tracks(o.padding, o.padding + innerW, hole.x0, hole.x1, cw, o.gap);
+  const y = tracks(o.padding, o.padding + innerH, hole.y0, hole.y1, ch, o.gap);
+
+  const cols = x.pos.length;
+  const rows = y.pos.length;
+  const occ = new Int32Array(cols * rows).fill(FREE);
+  for (let r = y.hole; r < y.hole + y.holeCount; r++)
+    for (let c = x.hole; c < x.hole + x.holeCount; c++) occ[r * cols + c] = BLOCKED;
+  return { cols, rows, ladder, cw, ch, gap: o.gap, xs: x.pos, ws: x.len, ys: y.pos, hs: y.len, occ };
 }
+
+const spanW = (g: Grid, c: number, w: number) => g.xs[c + w - 1] + g.ws[c + w - 1] - g.xs[c];
+const spanH = (g: Grid, r: number, h: number) => g.ys[r + h - 1] + g.hs[r + h - 1] - g.ys[r];
 
 function rectFree(g: Grid, c: number, r: number, f: Footprint): boolean {
   if (c + f.w > g.cols || r + f.h > g.rows) return false;
+  // Never place a photo into a thin sliver: tracks beside the logo can be narrower than a cell.
+  if (spanW(g, c, f.w) < g.cw * 0.6 || spanH(g, r, f.h) < g.ch * 0.6) return false;
   for (let y = r; y < r + f.h; y++)
     for (let x = c; x < c + f.w; x++) if (g.occ[y * g.cols + x] !== FREE) return false;
   return true;
@@ -92,13 +125,9 @@ function firstFree(g: Grid, f: Footprint): number {
   return -1;
 }
 
-function aspectOf(g: Grid, w: number, h: number) {
-  return span(w, g.cw, g.gap) / span(h, g.ch, g.gap);
-}
-
-/** Absolute log aspect mismatch between a photo and a rectangle of cells. */
-function aspectError(g: Grid, photoAspect: number, w: number, h: number) {
-  return Math.abs(Math.log(photoAspect / aspectOf(g, w, h)));
+/** Absolute log aspect mismatch between a photo and a block of tracks. */
+function aspectError(g: Grid, photoAspect: number, c: number, r: number, w: number, h: number) {
+  return Math.abs(Math.log(photoAspect / (spanW(g, c, w) / Math.max(1, spanH(g, r, h)))));
 }
 
 function stamp(g: Grid, idx: number, c: number, r: number, f: Footprint) {
@@ -125,7 +154,7 @@ function tryPlaceAll(g: Grid, photos: LayoutPhoto[], slots: Slot[]): boolean {
       const pos = firstFree(g, f);
       if (pos < 0) continue;
       const area = f.w * f.h;
-      let score = aspectError(g, a, f.w, f.h) * 1.0 + (pos / total) * 0.45;
+      let score = aspectError(g, a, pos % g.cols, Math.floor(pos / g.cols), f.w, f.h) * 1.0 + (pos / total) * 0.45;
       if (hero && area >= 2) score -= 0.18;
       if (!hero && area >= 4) score += 0.3;
       if (p.featured && area < 2) score += 0.65;
@@ -151,7 +180,7 @@ function clampAspect(a: number) {
  * free cells (so it stays a rectangle). Picks the growth with the best aspect fit.
  */
 function fillHoles(g: Grid, photos: LayoutPhoto[], slots: Slot[]) {
-  const maxSpan = 4; // never let a single photo exceed 4 cells in either direction
+  const maxSpan = 5; // never let a single photo exceed 5 tracks in either direction
   let changed = true;
   let guard = 0;
   while (changed && guard++ < 4000) {
@@ -179,7 +208,7 @@ function fillHoles(g: Grid, photos: LayoutPhoto[], slots: Slot[]) {
         for (const n of cands) {
           if (n.w > maxSpan || n.h > maxSpan) continue;
           if (!extensionFree(g, s, n)) continue;
-          const err = aspectError(g, asp, n.w, n.h);
+          const err = aspectError(g, asp, n.c, n.r, n.w, n.h);
           if (best === null || err < best.err) best = { err, idx: owner, slot: n };
         }
       };
@@ -211,10 +240,10 @@ function extensionFree(g: Grid, from: Slot, to: Slot): boolean {
 function toRect(g: Grid, id: string, s: Slot): PlacedRect {
   return {
     id,
-    x: g.pad + s.c * (g.cw + g.gap),
-    y: g.pad + s.r * (g.ch + g.gap),
-    width: span(s.w, g.cw, g.gap),
-    height: span(s.h, g.ch, g.gap),
+    x: g.xs[s.c],
+    y: g.ys[s.r],
+    width: spanW(g, s.c, s.w),
+    height: spanH(g, s.r, s.h),
     col: s.c,
     row: s.r,
     cols: s.w,
@@ -238,10 +267,14 @@ export function computeMosaic(input: LayoutPhoto[], opts: LayoutOptions): Mosaic
 
   const maxRows = Math.max(MIN_ROWS, opts.maxRows ?? DEFAULT_MAX_ROWS);
   const startRows = Math.min(maxRows, Math.max(MIN_ROWS, opts.minRows ?? MIN_ROWS));
+  const frameW = opts.logoWidth ?? opts.logoSize;
+  const frameH = opts.logoHeight ?? opts.logoSize;
   const logo = {
-    x: (opts.logoX ?? 0.5) * opts.width - opts.logoSize / 2,
-    y: (opts.logoY ?? 0.5) * opts.height - opts.logoSize / 2,
+    x: (opts.logoX ?? 0.5) * opts.width - frameW / 2,
+    y: (opts.logoY ?? 0.5) * opts.height - frameH / 2,
     size: opts.logoSize,
+    width: frameW,
+    height: frameH,
   };
 
   let grid: Grid | null = null;
@@ -289,7 +322,7 @@ export function computeMosaic(input: LayoutPhoto[], opts: LayoutOptions): Mosaic
   return {
     rects,
     overflow,
-    grid: { cols: grid.cols, rows: grid.rows },
+    grid: { cols: grid.cols, rows: grid.ladder },
     cell: { width: grid.cw, height: grid.ch },
     logo,
     coverage: usable === 0 ? 1 : (usable - free) / usable,

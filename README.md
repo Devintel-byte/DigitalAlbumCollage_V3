@@ -20,7 +20,7 @@ Guests scan a QR code and add photos from their phones. Keepsake arranges them i
 
 1. `npm install`
 2. Copy `.env.example` to `.env.local` and fill it in (see below).
-3. **Supabase → SQL editor:** run every file in `supabase/migrations` in order (`0001` … `0005`). `0004` adds per-event access control and the upload tables; the app will not work for hosts without it. `0005` adds the guest page background photo.
+3. **Supabase → SQL editor:** run every file in `supabase/migrations` in order (`0001` … `0006`). `0004` adds per-event access control and the upload tables; the app will not work for hosts without it. `0005` adds the guest page background photo, `0006` the adjustable space around the wall logo.
 4. **Supabase → Authentication → Providers → Email:** for a quick start turn **Confirm email** off. If you leave it on, Supabase's built-in sender is rate-limited (a few emails per hour), so add your own SMTP under *Authentication → SMTP* before real use. Under *Authentication → URL Configuration* add your site URL and `https://YOUR-DOMAIN/auth/callback` to the redirect list.
 5. **Supabase → Database → Replication:** `0002` adds `photos`, `event_branding` to the realtime publication. Confirm they show as enabled.
 6. `npm run dev`, open <http://localhost:3000>, sign up, create an event.

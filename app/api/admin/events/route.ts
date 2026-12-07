@@ -79,9 +79,11 @@ export async function POST(request: Request) {
       .single();
     if (eventError) throw eventError;
 
-    // Leave default backdrop values to the database, so events can still be created before 0005 is run.
-    if (branding.guest_background_url == null) delete branding.guest_background_url;
-    if (branding.show_guest_background === true) delete branding.show_guest_background;
+    // Leave newer columns at their database defaults when unchanged, so events can still be created
+    // before the latest migrations have been run.
+    for (const key of ["guest_background_url", "show_guest_background", "logo_aspect", "logo_margin"] as const) {
+      if (branding[key] == null || branding[key] === DEFAULT_BRANDING[key]) delete branding[key];
+    }
 
     const rollback = async () => { await supabase.from("events").delete().eq("id", event.id); };
     const { error: brandingError } = await supabase.from("event_branding").insert({ event_id: event.id, ...branding });

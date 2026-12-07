@@ -1,4 +1,5 @@
 import type { LayoutPhoto, LogoRect, PlacedRect } from "./types";
+import { logoHole } from "./frame";
 
 export interface NaturalOptions {
   width: number;
@@ -8,7 +9,7 @@ export interface NaturalOptions {
   /** px reserved at the bottom (ticker / QR) */
   insetBottom?: number;
   logo: LogoRect;
-  /** space kept clear around the logo */
+  /** visible distance from the logo frame to the nearest photo */
   logoClearance: number;
   /** smallest photo height to consider, px. Below this the caller should use the mosaic. */
   minHeight: number;
@@ -42,10 +43,17 @@ export function computeNatural(photos: LayoutPhoto[], o: NaturalOptions): Natura
   const bottom = o.height - o.padding - (o.insetBottom ?? 0);
   const left = o.padding;
   const right = o.width - o.padding;
-  const lx0 = o.logo.x - o.logoClearance;
-  const lx1 = o.logo.x + o.logo.size + o.logoClearance;
-  const ly0 = o.logo.y - o.logoClearance;
-  const ly1 = o.logo.y + o.logo.size + o.logoClearance;
+  const frameW = o.logo.width ?? o.logo.size;
+  const frameH = o.logo.height ?? o.logo.size;
+  const { x0: lx0, x1: lx1, y0: ly0, y1: ly1 } = logoHole({
+    cx: o.logo.x + frameW / 2,
+    cy: o.logo.y + frameH / 2,
+    width: frameW,
+    height: frameH,
+    margin: o.logoClearance,
+    gap: o.gap,
+    viewport: o,
+  });
 
   // Landscape screens: the big areas are left and right of the logo. Portrait screens (phones,
   // vertical totems): they are above and below it. The narrow remainder is used last.

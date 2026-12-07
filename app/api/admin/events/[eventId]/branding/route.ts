@@ -15,18 +15,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
     const supabase = getSupabaseAdmin();
     if (!supabase) return NextResponse.json({ error: "Supabase is not configured." }, { status: 503 });
 
-    const { data: branding, error } = await supabase
-      .from("event_branding")
-      .update(input.data)
-      .eq("event_id", eventId)
-      .select("*")
-      .single();
-    if (error) {
-      if (/guest_background/.test(error.message)) {
-        return NextResponse.json({ error: "Run supabase/migrations/0005_guest_backdrop.sql in the Supabase SQL editor, then save again." }, { status: 409 });
-      }
-      throw error;
+    const update = (values: Record<string, unknown>) =>
+      supabase.from("event_branding").update(values).eq("event_id", eventId).select("*").single();
+    let { data: branding, error } = await update(input.data);
+
+    // logo_aspect is only an optimisation: never block a logo upload because of it.
+    if (error?.code === "PGRST204" && /logo_aspect/.test(error.message)) {
+      const { logo_aspect: _skip, ...rest } = input.data;
+      void _skip;
+      if (Object.keys(rest).length) ({ data: branding, error } = await update(rest));
     }
+    if (error?.code === "PGRST204") {
+      return NextResponse.json(
+        { error: `The database is behind. Run the newest files in supabase/migrations (up to 0006) in the Supabase SQL editor, then save again. (${error.message})` },
+        { status: 409 },
+      );
+    }
+    if (error) throw error;
 
     await invalidateEvent(access.event.slug);
     await logAdminAction(access.admin.id, eventId, "branding.updated", { fields: Object.keys(input.data) });

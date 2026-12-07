@@ -24,7 +24,7 @@ interface Box { x: number; y: number; width: number; height: number }
 export function computeFeatured(
   inputs: FeaturedInput[],
   viewport: { width: number; height: number },
-  logo: { x: number; y: number; size: number },
+  logo: { x: number; y: number; size: number; width?: number },
   opts: { padding: number; gap: number; clearance?: number; insetBottom?: number } = { padding: 16, gap: 8 },
 ): FeaturedRect[] {
   const { width: W, height: H } = viewport;
@@ -33,7 +33,7 @@ export function computeFeatured(
   const bottom = H - pad - (opts.insetBottom ?? 0);
   const top = pad;
   const logoLeft = logo.x - clearance;
-  const logoRight = logo.x + logo.size + clearance;
+  const logoRight = logo.x + (logo.width ?? logo.size) + clearance;
 
   const leftZone = { x0: pad, x1: Math.max(pad + 40, logoLeft - opts.gap) };
   const rightZone = { x0: Math.min(W - pad - 40, logoRight + opts.gap), x1: W - pad };

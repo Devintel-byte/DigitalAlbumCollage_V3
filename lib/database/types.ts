@@ -6,6 +6,10 @@ export type AnimationStyle = "smooth" | "pop" | "cinematic" | "minimal";
 export interface EventBranding {
   logo_url: string | null;
   logo_size: number;
+  /** width / height of the logo image; null until known */
+  logo_aspect: number | null;
+  /** space between the logo frame and the photos, px at 1080p */
+  logo_margin: number;
   logo_position_x: number;
   logo_position_y: number;
   primary_color: string;
@@ -67,6 +71,8 @@ export interface WallPhoto {
 
 export const DEFAULT_BRANDING: EventBranding = {
   logo_url: null,
+  logo_aspect: null,
+  logo_margin: 20,
   logo_size: 112,
   logo_position_x: 0.5,
   logo_position_y: 0.5,

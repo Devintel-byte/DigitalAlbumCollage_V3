@@ -17,6 +17,11 @@ export interface LayoutOptions {
   insetBottom?: number;
   /** logo edge length in px (square) */
   logoSize: number;
+  /** drawn frame, when the logo is not square (default: logoSize) */
+  logoWidth?: number;
+  logoHeight?: number;
+  /** visible distance from the logo frame to the nearest photo (default: logoClearance) */
+  logoMargin?: number;
   /** logo center as fractions of the viewport (default 0.5, 0.5) */
   logoX?: number;
   logoY?: number;
@@ -55,6 +60,9 @@ export interface LogoRect {
   x: number;
   y: number;
   size: number;
+  /** frame dimensions when not square */
+  width?: number;
+  height?: number;
 }
 
 export interface MosaicLayout {

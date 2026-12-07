@@ -4,6 +4,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import type { EventBranding, WallPhoto } from "@/lib/database/types";
 import { computeMosaic } from "@/lib/layout/mosaic";
 import { computeNatural } from "@/lib/layout/natural";
+import { logoFrame } from "@/lib/layout/frame";
+import { useLogoAspect } from "./use-logo-aspect";
 import { computeFeatured } from "@/lib/layout/featured";
 import type { PlacedRect } from "@/lib/layout/types";
 import { animateEntrance, animateFeaturedIn, animateFeaturedOut, animateMove, staggerMs } from "@/lib/animations/wall";
@@ -219,18 +221,25 @@ export function MosaicStage({ photos, branding: b, eventName, qrSvg, contained, 
   const gap = Math.round(b.gap * Math.min(1.6, Math.max(0.6, size.height / 1080)));
   const padding = Math.round(b.padding * Math.min(1.6, Math.max(0.6, size.height / 1080)));
 
+  // The layout needs the logo's shape up front, so it is known before the first arrangement.
+  const aspect = useLogoAspect(b.logo_url, b.logo_aspect);
+  const frame = logoFrame(logoSize, aspect);
+  const scale = Math.min(1.6, Math.max(0.6, size.height / 1080));
+  const margin = Math.round((b.logo_margin ?? 20) * scale);
+
   const visible = useMemo(() => photos.filter((p) => shown.has(p.id)), [photos, shown]);
 
   const layout = useMemo(() => {
-    if (!size.width || !size.height) return null;
+    if (!size.width || !size.height || (b.logo_url && aspect === null)) return null;
     if (visible.length < lastCount.current) rowsHint.current = 3;
     lastCount.current = visible.length;
     const items = visible.map((p) => ({ id: p.id, aspect: p.width / p.height }));
-    const clearance = gap * 2 + 6;
     const logo = {
-      x: b.logo_position_x * size.width - logoSize / 2,
-      y: b.logo_position_y * size.height - logoSize / 2,
+      x: b.logo_position_x * size.width - frame.width / 2,
+      y: b.logo_position_y * size.height - frame.height / 2,
       size: logoSize,
+      width: frame.width,
+      height: frame.height,
     };
 
     // While the wall is sparse every photo keeps its own shape (no cropping, no stretching). Once
@@ -244,7 +253,7 @@ export function MosaicStage({ photos, branding: b, eventName, qrSvg, contained, 
       gap,
       insetBottom: bandH,
       logo,
-      logoClearance: clearance,
+      logoClearance: margin,
       minHeight: minDim * (kindRef.current === "mosaic" ? 0.3 : 0.22),
       maxHeight: minDim * 0.62,
     });
@@ -264,14 +273,16 @@ export function MosaicStage({ photos, branding: b, eventName, qrSvg, contained, 
       logoSize,
       logoX: b.logo_position_x,
       logoY: b.logo_position_y,
-      logoClearance: clearance,
+      logoWidth: frame.width,
+      logoHeight: frame.height,
+      logoMargin: margin,
       minRows: rowsHint.current,
       maxRows: Math.min(32, Math.max(8, Math.round(size.height / MIN_CELL_PX))),
       maxPhotos: 200,
     });
     rowsHint.current = Math.max(rowsHint.current, out.grid.rows);
     return { rects: out.rects, logo: out.logo };
-  }, [visible, size.width, size.height, padding, gap, bandH, logoSize, b.logo_position_x, b.logo_position_y]);
+  }, [visible, size.width, size.height, padding, gap, bandH, logoSize, frame.width, frame.height, margin, aspect, b.logo_url, b.logo_position_x, b.logo_position_y]);
 
   const register = useRef((id: string, el: HTMLDivElement | null) => {
     if (el) tileEls.current.set(id, el);
@@ -319,10 +330,10 @@ export function MosaicStage({ photos, branding: b, eventName, qrSvg, contained, 
       lingering.map((f) => ({ slot: f.photo.feature_slot ?? 1, id: f.photo.id, aspect: f.photo.width / f.photo.height })),
       size,
       layout.logo,
-      { padding, gap, clearance: gap * 2 + 6, insetBottom: bandH },
+      { padding, gap, clearance: margin, insetBottom: bandH },
     );
     return new Map(list.map((r) => [r.id, r]));
-  }, [lingering, layout, size, padding, gap, bandH]);
+  }, [lingering, layout, size, padding, gap, bandH, margin]);
 
   const accent = b.accent_color;
   const bg = [b.background_gradient, b.background_image_url ? `url(${b.background_image_url}) center / cover` : null].filter(Boolean).join(", ");
